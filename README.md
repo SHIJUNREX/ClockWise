@@ -3,8 +3,8 @@
 > 屏幕时间统计工具。不拦截应用，只记录时长，超限时提醒。
 
 <p align="center">
-  <img src="screenshots/home.png" width="260" />
-  <img src="screenshots/home-light.png" width="260" />
+  <img src="screenshots/dark-home.png" width="260" />
+  <img src="screenshots/light-home.png" width="260" />
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@
 
 | 首页（深色） | 首页（浅色） |
 | --- | --- |
-| ![深色](screenshots/home.png) | ![浅色](screenshots/home-light.png) |
+| ![深色](screenshots/dark-home.png) | ![浅色](screenshots/light-home.png) |
 
 | 设置页 | 复盘弹窗 |
 | --- | --- |
