@@ -68,6 +68,13 @@ class WeeklyReportReceiver : BroadcastReceiver() {
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setSmallIcon(R.drawable.ic_stat_blackhole)
             .setAutoCancel(true)
+            .setVisibility(
+                if (com.screen.blackhole.data.AppSettings.lockScreenDetail(context)) {
+                    Notification.VISIBILITY_PUBLIC
+                } else {
+                    Notification.VISIBILITY_PRIVATE
+                }
+            )
             .setContentIntent(pi)
         nm.notify(NOTIFICATION_ID, builder.build())
     }

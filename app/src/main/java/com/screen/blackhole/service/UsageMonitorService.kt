@@ -156,6 +156,7 @@ class UsageMonitorService : Service() {
                 .setAutoCancel(true)
                 .setContentIntent(pi)
                 .setDefaults(Notification.DEFAULT_ALL)
+                .setVisibility(notificationVisibility())
             nm.notify(REVIEW_ID, builder.build())
         } catch (t: Throwable) {
             // 通知被禁用时静默失败
@@ -179,6 +180,7 @@ class UsageMonitorService : Service() {
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
                 .setDefaults(Notification.DEFAULT_ALL)
+                .setVisibility(notificationVisibility())
                 .setContentIntent(contentIntent(1))
             nm.notify(ALERT_ID, builder.build())
         } catch (t: Throwable) {
@@ -213,8 +215,13 @@ class UsageMonitorService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
+            .setVisibility(notificationVisibility())
         return builder.build()
     }
+
+    private fun notificationVisibility(): Int =
+        if (AppSettings.lockScreenDetail(this)) Notification.VISIBILITY_PUBLIC
+        else Notification.VISIBILITY_PRIVATE
 
     private fun contentIntent(requestCode: Int): PendingIntent {
         val intent = Intent(this, MainActivity::class.java).apply {

@@ -16,6 +16,7 @@ object AppSettings {
     private const val KEY_REVIEWS = "review_entries"
     private const val KEY_SESSIONS = "session_entries"
     private const val KEY_SPLASH = "splash_animation"
+    private const val KEY_LOCK_DETAIL = "lock_screen_detail"
 
     const val THEME_SYSTEM = 0
     const val THEME_DARK = 1
@@ -74,6 +75,13 @@ object AppSettings {
 
     fun setSplashAnimation(c: Context, v: Boolean) {
         prefs(c).edit().putBoolean(KEY_SPLASH, v).apply()
+    }
+
+    /** 锁屏时是否显示通知详情，默认关闭 */
+    fun lockScreenDetail(c: Context): Boolean = prefs(c).getBoolean(KEY_LOCK_DETAIL, false)
+
+    fun setLockScreenDetail(c: Context, v: Boolean) {
+        prefs(c).edit().putBoolean(KEY_LOCK_DETAIL, v).apply()
     }
 
     fun addReview(c: Context, minutes: Int, verdict: Int) {

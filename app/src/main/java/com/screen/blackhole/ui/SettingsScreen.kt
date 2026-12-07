@@ -63,6 +63,7 @@ fun SettingsScreen(
     var limit by remember { mutableIntStateOf(AppSettings.dailyLimitMinutes(context)) }
     var monitor by remember { mutableStateOf(AppSettings.monitorEnabled(context)) }
     var splashAnim by remember { mutableStateOf(AppSettings.splashAnimation(context)) }
+    var lockDetail by remember { mutableStateOf(AppSettings.lockScreenDetail(context)) }
     var entertainment by remember { mutableStateOf(AppSettings.entertainment(context)) }
     var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -243,6 +244,36 @@ fun SettingsScreen(
                         onCheckedChange = {
                             splashAnim = it
                             AppSettings.setSplashAnimation(context, it)
+                        }
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        item {
+            GlassCard(Modifier.fillMaxWidth()) {
+                SectionTitle("隐私")
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "锁屏显示通知详情",
+                            color = Black.Text,
+                            fontSize = 14.sp
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "关闭后，锁屏只显示「ClockWise」不显示具体应用和时长",
+                            color = Black.TextSub,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = lockDetail,
+                        onCheckedChange = {
+                            lockDetail = it
+                            AppSettings.setLockScreenDetail(context, it)
                         }
                     )
                 }
