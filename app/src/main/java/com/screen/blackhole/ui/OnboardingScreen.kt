@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.screen.blackhole.ui.components.AmbientGlow
 import com.screen.blackhole.ui.components.BouncyClickable
+import com.screen.blackhole.ui.components.GlassCard
 import com.screen.blackhole.ui.theme.Black
 
 @Composable
@@ -115,7 +116,25 @@ fun OnboardingScreen(onRequestPermission: () -> Unit) {
             textAlign = TextAlign.Center
         )
 
-        Spacer(Modifier.height(52.dp))
+        Spacer(Modifier.height(34.dp))
+
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text(
+                text = "下一步会弹系统权限提示",
+                color = Black.Text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "安卓对「使用情况访问」这类权限会强制显示警告，所有同类应用都一样，系统自带的数字健康也一样。ClockWise 只在本机读取使用时长，不联网、不上传。",
+                color = Black.TextSub,
+                fontSize = 11.sp,
+                lineHeight = 17.sp
+            )
+        }
+
+        Spacer(Modifier.height(18.dp))
 
         BouncyClickable(onClick = onRequestPermission) {
             Box(
