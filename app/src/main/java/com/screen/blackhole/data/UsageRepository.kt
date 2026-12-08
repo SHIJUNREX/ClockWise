@@ -52,11 +52,16 @@ class UsageRepository(private val context: Context) {
 
     private val pm: PackageManager = context.packageManager
 
-    /** 不计入统计的包：自己、系统界面、桌面启动器 */
+    /** 不计入统计的包：自己、系统界面、桌面启动器、通话界面等 */
     private val excludedPackages: Set<String> by lazy {
         val set = LinkedHashSet<String>()
         set.add(context.packageName)
         set.add("com.android.systemui")
+        set.add("com.miui.systemui")
+        set.add("com.android.incallui")
+        set.add("com.android.server.telecom")
+        set.add("com.android.settings")
+        set.add("com.miui.securitycenter")
         // 常见启动器兜底（包可见性受限时可能查不到）
         set.add("com.miui.home")
         set.add("com.google.android.apps.nexuslauncher")
@@ -76,6 +81,49 @@ class UsageRepository(private val context: Context) {
             // 忽略
         }
         set
+    }
+
+    /**
+     * 用事件流精确计算今天各应用的前台时长。
+     * queryUsageStats 按日桶聚合，跨天时会混入昨天的数据，不能用于「今天」。
+     */
+    private fun computeTodayUsage(): Map<String, Long> {
+        val totals = HashMap<String, Long>()
+        val manager = usm ?: return totals
+        val start = startOfDay(0)
+        val now = System.currentTimeMillis()
+        try {
+            val events = manager.queryEvents(start, now) ?: return totals
+            val ev = UsageEvents.Event()
+            var activePkg: String? = null
+            var activeStart = 0L
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                val t = ev.timeStamp
+                when (ev.eventType) {
+                    UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                        if (activePkg != null && activeStart > 0L) {
+                            totals[activePkg] = (totals[activePkg] ?: 0L) + (t - activeStart)
+                        }
+                        activePkg = ev.packageName
+                        activeStart = t
+                    }
+                    UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                        if (activePkg != null && ev.packageName == activePkg && activeStart > 0L) {
+                            totals[activePkg] = (totals[activePkg] ?: 0L) + (t - activeStart)
+                            activePkg = null
+                            activeStart = 0L
+                        }
+                    }
+                }
+            }
+            if (activePkg != null && activeStart > 0L) {
+                totals[activePkg] = (totals[activePkg] ?: 0L) + (now - activeStart)
+            }
+        } catch (t: Throwable) {
+            // 忽略
+        }
+        return totals
     }
 
     fun hasUsageAccess(): Boolean {
@@ -108,7 +156,7 @@ class UsageRepository(private val context: Context) {
         val dayStart = startOfDay(0)
         val yesterdayStart = startOfDay(1)
 
-        val today = queryTotals(dayStart, now)
+        val today = computeTodayUsage()
         val visible = today.filterKeys { !excludedPackages.contains(it) }
         val yesterday = queryTotals(yesterdayStart, dayStart)
             .filterKeys { !excludedPackages.contains(it) }
@@ -139,22 +187,35 @@ class UsageRepository(private val context: Context) {
         0L
     }
 
-    fun currentForeground(windowMs: Long = 60_000L): String? {
-        val manager = usm ?: return null
+    private var lastForeground: String? = null
+
+    /**
+     * 当前前台应用。停留在一个应用里很久时，短时间内查不到新的切换事件，
+     * 因此保留上一次的结果作为兜底，避免误判为「没有前台应用」。
+     */
+    fun currentForeground(windowMs: Long = 10 * 60_000L): String? {
+        val manager = usm ?: return lastForeground
         return try {
             val now = System.currentTimeMillis()
-            val events = manager.queryEvents(now - windowMs, now) ?: return null
-            val ev = UsageEvents.Event()
+            val events = manager.queryEvents(now - windowMs, now)
             var pkg: String? = null
-            while (events.hasNextEvent()) {
-                events.getNextEvent(ev)
-                if (ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                    pkg = ev.packageName
+            if (events != null) {
+                val ev = UsageEvents.Event()
+                while (events.hasNextEvent()) {
+                    events.getNextEvent(ev)
+                    if (ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                        pkg = ev.packageName
+                    }
                 }
             }
-            pkg
+            if (pkg != null) {
+                lastForeground = pkg
+                pkg
+            } else {
+                lastForeground
+            }
         } catch (t: Throwable) {
-            null
+            lastForeground
         }
     }
 
@@ -389,4 +450,7 @@ class UsageRepository(private val context: Context) {
         }
         return streak
     }
+
+    /** 今天各娱乐应用的会话是否已被服务记录（用于诊断） */
+    fun hadSessionToday(): Boolean = AppSettings.sessionsToday(context).isNotEmpty()
 }

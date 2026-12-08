@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import com.screen.blackhole.MainActivity
 import com.screen.blackhole.R
 import com.screen.blackhole.ReviewActivity
@@ -72,9 +73,18 @@ class UsageMonitorService : Service() {
         if (!r.hasUsageAccess()) return
         if (!AppSettings.monitorEnabled(this)) return
 
+        val now = System.currentTimeMillis()
+
+        // 熄屏或锁屏时视为离开，结算当前会话
+        val power = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (power != null && !power.isInteractive) {
+            if (sessionPkg != null) settleSession(now)
+            notifyStatus(null, null)
+            return
+        }
+
         val pkg = r.currentForeground() ?: return
         val ent = AppSettings.entertainment(this)
-        val now = System.currentTimeMillis()
         val isEntertainment = ent.contains(pkg)
 
         trackSession(pkg, isEntertainment, now)
