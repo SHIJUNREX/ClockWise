@@ -112,12 +112,15 @@ class UsageMonitorService : Service() {
         }
     }
 
-    /** 会话跟踪：离开超过 60 秒才结算 */
+    /** 会话跟踪：进入娱乐应用立即记一笔，离开 60 秒后再补时长 */
     private fun trackSession(pkg: String, isEntertainment: Boolean, now: Long) {
         if (isEntertainment) {
-            if (sessionPkg == null) {
+            if (sessionPkg != pkg) {
+                if (sessionPkg != null) settleSession(now)
                 sessionPkg = pkg
                 sessionStart = now
+                // 进入即记录，不必等离开
+                AppSettings.addSessionStart(this, pkg)
             }
             lastEntAt = now
         } else if (sessionPkg != null && now - lastEntAt > 60_000L) {
@@ -127,14 +130,13 @@ class UsageMonitorService : Service() {
 
     private fun settleSession(now: Long) {
         val pkg = sessionPkg ?: return
-        val millis = now - sessionStart
+        // 用最后一次检测到娱乐应用的时间结算，避免把 60 秒防抖期算进使用时长
+        val endTime = if (lastEntAt > sessionStart) lastEntAt else now
+        val millis = (endTime - sessionStart).coerceAtLeast(0L)
         val minutes = (millis / 60_000L).toInt()
         sessionPkg = null
         sessionStart = 0L
-        // 10 秒以上才记录，过滤切屏噪音
-        if (millis >= 10_000L) {
-            AppSettings.addSession(this, pkg, millis)
-        }
+        AppSettings.updateLastSessionMillis(this, millis)
         if (minutes >= 5) {
             showReview(minutes)
         }

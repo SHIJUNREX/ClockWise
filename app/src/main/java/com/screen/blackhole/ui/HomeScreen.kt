@@ -488,6 +488,10 @@ private fun ReviewCard(stats: ReviewStats?) {
 private fun InsightCard(sessions: List<SessionEntry>, streak: Int) {
     val opens = sessions.size
     val shortOpens = sessions.count { it.millis < 2 * 60_000L }
+    val avgMillis = if (opens > 0) sessions.sumOf { it.millis } / opens else 0L
+    // 短会话占比高就算手痒，不再要求至少 3 次
+    val mostlyShort = shortOpens >= 1 && shortOpens * 10 >= opens * 6
+
     GlassCard(Modifier.fillMaxWidth()) {
         SectionTitle("手痒指数", if (streak > 0) "连续 $streak 天达标" else null)
         Spacer(Modifier.height(12.dp))
@@ -501,34 +505,37 @@ private fun InsightCard(sessions: List<SessionEntry>, streak: Int) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = "$shortOpens",
-                    color = if (shortOpens >= 5) Black.Orange else Black.Text,
-                    fontSize = 40.sp,
+                    color = if (mostlyShort) Black.Orange else Black.Text,
+                    fontSize = 44.sp,
                     fontWeight = FontWeight.Light
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "/ $opens 次打开",
+                    text = "次随手点开",
                     color = Black.TextSub,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(bottom = 7.dp)
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(bottom = 8.dp)
                 )
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "其中 $shortOpens 次在 2 分钟内就退出",
-                color = Black.TextSub,
-                fontSize = 12.sp
+                text = "共打开 $opens 次 · 平均每次 ${formatSession(avgMillis)}",
+                color = Black.TextDim,
+                fontSize = 11.sp
             )
-            if (shortOpens >= 3 && shortOpens * 10 >= opens * 6) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "大部分是习惯性检查，不是真的想看",
-                    color = Black.Orange,
-                    fontSize = 11.sp
-                )
-            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (mostlyShort) "大部分是习惯性检查，不是真的想看" else "打开都有目的，挺好",
+                color = if (mostlyShort) Black.Orange else Black.Green,
+                fontSize = 11.sp
+            )
         }
     }
+}
+
+private fun formatSession(millis: Long): String {
+    val sec = (millis / 1000L).toInt().coerceAtLeast(0)
+    return if (sec >= 60) "${sec / 60} 分 ${sec % 60} 秒" else "$sec 秒"
 }
 
 @Composable

@@ -120,6 +120,25 @@ object AppSettings {
         prefs(c).edit().putString(KEY_SESSIONS, list.takeLast(240).joinToString("|")).apply()
     }
 
+    /** 进入娱乐应用时立即记一笔（时长先记 0，离开后补上） */
+    fun addSessionStart(c: Context, pkg: String) {
+        val raw = prefs(c).getString(KEY_SESSIONS, "").orEmpty()
+        val list = raw.split("|").filter { it.isNotBlank() }.toMutableList()
+        list.add("${System.currentTimeMillis()},$pkg,0")
+        prefs(c).edit().putString(KEY_SESSIONS, list.takeLast(240).joinToString("|")).apply()
+    }
+
+    /** 离开后把最后一条记录的停留时长补上 */
+    fun updateLastSessionMillis(c: Context, millis: Long) {
+        val raw = prefs(c).getString(KEY_SESSIONS, "").orEmpty()
+        val list = raw.split("|").filter { it.isNotBlank() }.toMutableList()
+        if (list.isEmpty()) return
+        val parts = list.last().split(",")
+        if (parts.size != 3) return
+        list[list.size - 1] = "${parts[0]},${parts[1]},$millis"
+        prefs(c).edit().putString(KEY_SESSIONS, list.joinToString("|")).apply()
+    }
+
     /** 今天的娱乐会话记录 */
     fun sessionsToday(c: Context): List<SessionEntry> {
         val raw = prefs(c).getString(KEY_SESSIONS, "").orEmpty()

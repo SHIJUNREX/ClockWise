@@ -22,6 +22,13 @@ data class AppUsage(
 
 data class DayStat(val label: String, val millis: Long, val entMillis: Long, val isToday: Boolean)
 
+/** 今天的使用统计：各应用时长、24 小时分布、娱乐应用打开记录，一次遍历得出 */
+data class TodayStats(
+    val totals: Map<String, Long>,
+    val hourly: IntArray,
+    val sessions: List<SessionEntry>
+)
+
 /** 熬夜统计：近 N 天里 0:00-6:00 有使用的天数与累计分钟 */
 data class NightStat(val days: Int, val totalMinutes: Int)
 
@@ -33,7 +40,8 @@ data class UsageReport(
     val totalAppCount: Int,
     val hourlyMinutes: IntArray,
     val last7: List<DayStat>,
-    val limitMinutes: Int
+    val limitMinutes: Int,
+    val sessions: List<SessionEntry>
 ) {
     fun entertainmentPercent(): Float =
         if (totalMillis <= 0L) 0f else entertainmentMillis.toFloat() / totalMillis.toFloat()
@@ -83,17 +91,12 @@ class UsageRepository(private val context: Context) {
         set
     }
 
-    /**
-     * 用事件流精确计算今天各应用的前台时长。
-     * queryUsageStats 按日桶聚合，跨天时会混入昨天的数据，不能用于「今天」。
-     */
-    private fun computeTodayUsage(): Map<String, Long> {
+    /** 用事件流计算任意区间的各应用时长（用于「昨天」这类跨天区间） */
+    private fun computeRangeUsage(start: Long, end: Long): Map<String, Long> {
         val totals = HashMap<String, Long>()
         val manager = usm ?: return totals
-        val start = startOfDay(0)
-        val now = System.currentTimeMillis()
         try {
-            val events = manager.queryEvents(start, now) ?: return totals
+            val events = manager.queryEvents(start, end) ?: return totals
             val ev = UsageEvents.Event()
             var activePkg: String? = null
             var activeStart = 0L
@@ -118,12 +121,81 @@ class UsageRepository(private val context: Context) {
                 }
             }
             if (activePkg != null && activeStart > 0L) {
-                totals[activePkg] = (totals[activePkg] ?: 0L) + (now - activeStart)
+                totals[activePkg] = (totals[activePkg] ?: 0L) + (end - activeStart)
             }
         } catch (t: Throwable) {
             // 忽略
         }
         return totals
+    }
+
+    /**
+     * 一次事件遍历同时算出：各应用时长、24 小时分布、娱乐应用打开记录。
+     * queryUsageStats 按日桶聚合，跨天时会混入昨天的数据，不能用于「今天」。
+     */
+    private fun computeTodayStats(ent: Set<String>): TodayStats {
+        val totals = HashMap<String, Long>()
+        val hourly = IntArray(24)
+        val sessions = ArrayList<SessionEntry>()
+        val manager = usm ?: return TodayStats(totals, hourly, sessions)
+        val start = startOfDay(0)
+        val now = System.currentTimeMillis()
+        try {
+            val events = manager.queryEvents(start, now) ?: return TodayStats(totals, hourly, sessions)
+            val ev = UsageEvents.Event()
+            var activePkg: String? = null
+            var activeStart = 0L
+            var entPkg: String? = null
+            var entStart = 0L
+
+            fun closeActive(at: Long) {
+                if (activePkg != null && activeStart > 0L && at > activeStart) {
+                    totals[activePkg!!] = (totals[activePkg!!] ?: 0L) + (at - activeStart)
+                    addSpan(hourly, activeStart, at, start)
+                }
+                activePkg = null
+                activeStart = 0L
+            }
+
+            fun closeEnt(at: Long) {
+                if (entPkg != null && entStart > 0L && at > entStart) {
+                    sessions.add(SessionEntry(entStart, entPkg!!, at - entStart))
+                }
+                entPkg = null
+                entStart = 0L
+            }
+
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                val pkg = ev.packageName
+                val t = ev.timeStamp
+                when (ev.eventType) {
+                    UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                        closeActive(t)
+                        activePkg = pkg
+                        activeStart = t
+                        if (ent.contains(pkg)) {
+                            // 同应用内部切换不算新的一次打开
+                            if (entPkg != pkg) {
+                                closeEnt(t)
+                                entPkg = pkg
+                                entStart = t
+                            }
+                        } else {
+                            closeEnt(t)
+                        }
+                    }
+                    UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                        if (activePkg != null && pkg == activePkg) closeActive(t)
+                    }
+                }
+            }
+            closeActive(now)
+            closeEnt(now)
+        } catch (t: Throwable) {
+            // 忽略
+        }
+        return TodayStats(totals, hourly, sessions)
     }
 
     fun hasUsageAccess(): Boolean {
@@ -149,16 +221,28 @@ class UsageRepository(private val context: Context) {
         }
     }
 
+    private var cachedReport: UsageReport? = null
+    private var cachedReportAt = 0L
+
     fun buildReport(): UsageReport {
+        val now = System.currentTimeMillis()
+        cachedReport?.let { if (now - cachedReportAt < 3000L) return it }
+        val report = buildReportInternal()
+        cachedReport = report
+        cachedReportAt = now
+        return report
+    }
+
+    private fun buildReportInternal(): UsageReport {
         val ent = AppSettings.entertainment(context)
         val limit = AppSettings.dailyLimitMinutes(context)
         val now = System.currentTimeMillis()
         val dayStart = startOfDay(0)
         val yesterdayStart = startOfDay(1)
 
-        val today = computeTodayUsage()
-        val visible = today.filterKeys { !excludedPackages.contains(it) }
-        val yesterday = queryTotals(yesterdayStart, dayStart)
+        val stats = computeTodayStats(ent)
+        val visible = stats.totals.filterKeys { !excludedPackages.contains(it) }
+        val yesterday = computeRangeUsage(yesterdayStart, dayStart)
             .filterKeys { !excludedPackages.contains(it) }
 
         val apps = visible.entries
@@ -175,9 +259,10 @@ class UsageRepository(private val context: Context) {
             yesterdayMillis = yesterday.entries.sumOf { it.value },
             apps = apps.take(10),
             totalAppCount = apps.size,
-            hourlyMinutes = hourlyMinutes(dayStart, now),
+            hourlyMinutes = stats.hourly,
             last7 = last7Days(),
-            limitMinutes = limit
+            limitMinutes = limit,
+            sessions = stats.sessions
         )
     }
 
@@ -190,32 +275,37 @@ class UsageRepository(private val context: Context) {
     private var lastForeground: String? = null
 
     /**
-     * 当前前台应用。停留在一个应用里很久时，短时间内查不到新的切换事件，
-     * 因此保留上一次的结果作为兜底，避免误判为「没有前台应用」。
+     * 当前前台应用。
+     * 先扫描最近 6 小时（绝大多数场景足够），找不到再退回全天，
+     * 避免每 15 秒轮询都遍历一整天的事件。
      */
-    fun currentForeground(windowMs: Long = 10 * 60_000L): String? {
+    fun currentForeground(): String? {
         val manager = usm ?: return lastForeground
+        val now = System.currentTimeMillis()
+        val recent = scanLastForeground(now - 6 * 3_600_000L, now, manager)
+        if (recent != null) {
+            lastForeground = recent
+            return recent
+        }
+        val full = scanLastForeground(startOfDay(0), now, manager)
+        if (full != null) lastForeground = full
+        return full ?: lastForeground
+    }
+
+    private fun scanLastForeground(start: Long, end: Long, manager: UsageStatsManager): String? {
         return try {
-            val now = System.currentTimeMillis()
-            val events = manager.queryEvents(now - windowMs, now)
-            var pkg: String? = null
-            if (events != null) {
-                val ev = UsageEvents.Event()
-                while (events.hasNextEvent()) {
-                    events.getNextEvent(ev)
-                    if (ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                        pkg = ev.packageName
-                    }
+            val events = manager.queryEvents(start, end) ?: return null
+            val ev = UsageEvents.Event()
+            var candidate: String? = null
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                if (ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                    candidate = ev.packageName
                 }
             }
-            if (pkg != null) {
-                lastForeground = pkg
-                pkg
-            } else {
-                lastForeground
-            }
+            candidate
         } catch (t: Throwable) {
-            lastForeground
+            null
         }
     }
 
@@ -271,39 +361,6 @@ class UsageRepository(private val context: Context) {
             // 忽略：权限被撤或厂商实现差异
         }
         return out
-    }
-
-    private fun hourlyMinutes(dayStart: Long, end: Long): IntArray {
-        val minutes = IntArray(24)
-        val manager = usm ?: return minutes
-        try {
-            val events = manager.queryEvents(dayStart, end) ?: return minutes
-            val ev = UsageEvents.Event()
-            var activePkg: String? = null
-            var activeStart = 0L
-            while (events.hasNextEvent()) {
-                events.getNextEvent(ev)
-                val t = ev.timeStamp
-                when (ev.eventType) {
-                    UsageEvents.Event.MOVE_TO_FOREGROUND -> {
-                        if (activePkg != null && activeStart > 0L) addSpan(minutes, activeStart, t, dayStart)
-                        activePkg = ev.packageName
-                        activeStart = t
-                    }
-                    UsageEvents.Event.MOVE_TO_BACKGROUND -> {
-                        if (activePkg != null && ev.packageName == activePkg && activeStart > 0L) {
-                            addSpan(minutes, activeStart, t, dayStart)
-                            activePkg = null
-                            activeStart = 0L
-                        }
-                    }
-                }
-            }
-            if (activePkg != null && activeStart > 0L) addSpan(minutes, activeStart, end, dayStart)
-        } catch (t: Throwable) {
-            // 忽略
-        }
-        return minutes
     }
 
     private fun addSpan(minutes: IntArray, from: Long, to: Long, dayStart: Long) {
@@ -428,9 +485,11 @@ class UsageRepository(private val context: Context) {
         for (i in 6 downTo 0) {
             val s = startOfDay(i)
             val e = startOfDay(i - 1)
-            val totals = queryTotals(s, e).filterKeys { !excludedPackages.contains(it) }
-            val total = totals.values.sum()
-            val entMillis = totals.entries.filter { ent.contains(it.key) }.sumOf { it.value }
+            // 今天用事件流精确计算，历史天用日桶聚合
+            val totals = if (i == 0) computeTodayStats(ent).totals else queryTotals(s, e)
+            val visible = totals.filterKeys { !excludedPackages.contains(it) }
+            val total = visible.values.sum()
+            val entMillis = visible.entries.filter { ent.contains(it.key) }.sumOf { it.value }
             val cal = Calendar.getInstance().apply { timeInMillis = s }
             out.add(DayStat(fmt.format(cal.time), total, entMillis, i == 0))
         }

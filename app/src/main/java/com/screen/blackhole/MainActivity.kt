@@ -178,7 +178,7 @@ private fun AppRoot(
                     val r = runCatching { repo.buildReport() }.getOrNull()
                     val n = runCatching { repo.nightStat() }.getOrNull()
                     val s = runCatching { AppSettings.reviewStats(context) }.getOrNull()
-                    val se = runCatching { AppSettings.sessionsToday(context) }.getOrDefault(emptyList())
+                    val se = r?.sessions ?: emptyList()
                     val st = runCatching {
                         repo.entertainmentStreak(AppSettings.dailyLimitMinutes(context))
                     }.getOrDefault(0)
